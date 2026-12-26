@@ -1,5 +1,5 @@
 # pip install playwright && playwright install chromium ; python test/ui_test.py   (chạy node build.mjs trước)
-import pathlib
+import base64, pathlib, re, zlib
 from playwright.sync_api import sync_playwright
 page = (pathlib.Path(__file__).parent.parent / 'dist/DLA-Plan.html').resolve().as_uri()
 with sync_playwright() as p:
@@ -17,4 +17,11 @@ with sync_playwright() as p:
         pg.set_input_files('#file', str(out)); pg.wait_for_selector('#ask:not([hidden])'); pg.click('#ask button[value=new]'); pg.wait_for_timeout(300)
         assert ev("__t.D.ents.filter(e=>e.t=='h').length") > 0; pg.click('#undo')
     pg.click('#new'); pg.click('button[value=sam]'); pg.wait_for_timeout(300); assert len(ev('__t.D.ents')) > 20
+    # PDF vector: không có ảnh, chữ có font nhúng, bề dày nét đúng bảng CTB
+    def pdf(): return base64.b64decode(ev("(async()=>{const b=new Uint8Array(await(await __t.pdf()).arrayBuffer());let s='';for(const c of b)s+=String.fromCharCode(c);return btoa(s)})()"))
+    def widths(b): return {round(float(w) * 25.4 / 72, 2) for w in re.findall(rb'^([\d.]+) w$', zlib.decompress(re.search(rb'4 0 obj\n<<.*?>>stream\n(.*?)\nendstream', b, re.S)[1]), re.M)}
+    b0 = pdf(); assert b'/Subtype/Image' not in b0 and b'Arimo-Regular' in b0; assert widths(b0) == {.09, .18, .25, .5}, widths(b0)
+    pg.click('#dp summary'); pg.select_option('[data-pen="7"]', '0.7'); assert .7 in widths(pdf()); pg.click('#undo'); assert widths(pdf()) == widths(b0)
+    with pg.expect_download() as d: pg.click('#pdf')
+    assert pathlib.Path(d.value.path()).read_bytes()[:5] == b'%PDF-'
     assert not errs, errs; print('OK giao diện')

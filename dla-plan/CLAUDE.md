@@ -11,8 +11,10 @@ Sửa trong `src/`, không sửa `dist/`. Chạy build và test sau mỗi thay �
 
 ## Cấu trúc
 - `src/index.html`: giao diện, bắt điểm, lệnh, bảng thuộc tính, PDF, lưu trữ.
+- `src/pdf.js`: biến toàn cục `DPDF`. `DPDF.Ctx` giả lập Canvas 2D nhưng ghi ra PDF vector, nên `sheet()` dùng lại `drawB()` và `paint()`. Thêm lệnh vẽ canvas mới vào hai hàm đó thì phải có trong `Ctx`. `DPDF.ctb()` đọc file .ctb.
 - `src/cad.js`: biến toàn cục `CAD`. Hình học, hatch, tìm vùng kín (`trace`), `trim`/`extend`/`offset`, đọc (`read`, `convert`) và ghi (`write`) DWG/DXF.
 - `vendor/acad-ts.js`: @node-projects/acad-ts 3.10.0 (MIT), đóng gói IIFE bằng esbuild, biến `ACAD`. `vendor/polygon-clipping.js` 0.15.7 (MIT).
+- `vendor/fonts.js`: font nhúng PDF, Arimo (cùng số đo Arial) và Be Vietnam Pro (OFL), rút gọn bằng `pyftsubset --no-hinting`. Bản nhiều file chỉ tải khi xuất PDF.
 
 ## Mô hình dữ liệu (`D`)
 - Mặt bằng tham số: `walls` (tim tường, `t` dày), `ops` (cửa theo tường), `items`, `names` (tên phòng), `dims`.
@@ -20,6 +22,10 @@ Sửa trong `src/`, không sửa `dist/`. Chạy build và test sau mỗi thay �
 - `ents` và `blocks` KHÔNG sửa tại chỗ, luôn gán mảng/đối tượng mới. Hoàn tác và cache dựa vào tham chiếu.
 - `flatDoc()` gộp mặt bằng và nét 2D trước khi xuất.
 - Khóa lưu trình duyệt: localStorage `dla-plan-v1`, IndexedDB `dla-plan` (bản vẽ lớn, thư viện block). Giữ tương thích, hàm `fix()` bổ sung trường mới.
+
+## Nét in
+- `D.set.ctb`: `n` tên bảng, `m` màu in (`k` đen trắng, `o` màu đối tượng, `f` theo file CTB), `p[ACI]` = `{w mm, c, s, g}`. Mặc định ở `CTB0()`, theo bộ nét DLA 0,09 / 0,18 / 0,25 / 0,35.
+- Thứ tự ưu tiên trong `pen()`: bề dày theo màu, rồi bề dày layer, rồi 0,18 (hatch 0,1). Màu RGB không tra bảng. Tường, cửa, nội thất, kích thước tra theo màu layer xuất DWG.
 
 ## Quy ước
 - Lệnh gõ tắt theo AutoCAD (L, REC, C, H, TR, O, M, CO, MI, RO, LE...), khai trong `TOOLS`.
@@ -29,13 +35,14 @@ Sửa trong `src/`, không sửa `dist/`. Chạy build và test sau mỗi thay �
 ## Giới hạn hiện tại
 - Chỉ đọc model space. Không giữ layout, xref, ảnh, khối 3D. Thuộc tính block thành chữ thường. MLeader, Leader, Spline, Ellipse đổi thành nét.
 - Vì vậy file xuất ra không thay thế nguyên vẹn file gốc.
-- PDF là ảnh 300 dpi, in đen trắng, chưa có CTB.
+- PDF chỉ A3 ngang, một trang. Ký tự ngoài font nhúng in thành dấu hỏi và có báo.
+- Không đọc bề dày nét gán riêng từng đối tượng, không vẽ bề rộng polyline (`w`). CTB: bỏ qua kiểu nét, đầu nét, STB. CHƯA thử với file .ctb thật của công ty.
 - Đã kiểm bằng LibreDWG và ezdxf. CHƯA kiểm trên enjiCAD.
 
 ## Việc tiếp theo
 1. Mở file xuất trên enjiCAD: chữ Việt, kích thước, hatch, layer, block.
 2. Nạp `N:\CAD\DLA-CAD\Library\DLA Lib.dxf`, đưa layer chuẩn và khung tên thật của công ty vào mặc định.
 3. Thử 10 bản vẽ DWG thật, ghi lại đối tượng bị bỏ qua.
-4. PDF vector, bề dày nét theo màu (CTB).
+4. Nạp file .ctb thật của công ty, in thử so với enjiCAD.
 5. Đọc layout (paper space).
 6. Chỉnh đỉnh bằng grip, fillet, chamfer, array.

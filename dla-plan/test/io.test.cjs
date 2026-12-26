@@ -19,4 +19,17 @@ assert.deepStrictEqual(CAD.trim({ t: 'l', L: '0', p: [0, 0, 100, 0] }, [80, 0], 
 assert.strictEqual(CAD.offset({ t: 'c', L: '0', x: 0, y: 0, r: 50 }, 10, [200, 0]).r, 60);
 assert.strictEqual(CAD.viet('Phßng kh¸ch', '.VnTime'), 'Phòng khách'); assert.strictEqual(CAD.viet('Phoøng khaùch', 'VNI-Times'), 'Phòng khách');
 console.log('OK lõi');
+/* PDF vector và bảng nét CTB */
+(async () => {
+  for (const f of ['vendor/fonts.js', 'src/pdf.js']) vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'));
+  const zlib = require('zlib'), ctb = (txt, kind = 'CTB') => { const z = zlib.deflateSync(Buffer.from(txt)), h = Buffer.alloc(60); h.write(`PIAFILEVERSION_2.0,${kind}VER1,compress\r\npmzlibcodec`, 'latin1'); h.writeUInt32LE(z.length, 56); return new Uint8Array(Buffer.concat([h, z])); };
+  const st = (i, o) => ` ${i}{\n  name="Color_${i + 1}\n${Object.entries({ color: -1, color_policy: 1, screen: 100, lineweight: 0, ...o }).map(([k, v]) => `  ${k}=${v}\n`).join('')} }\n`;
+  const src = 'description="\naci_table_available=TRUE\nscale_factor=1.0\napply_factor=FALSE\nplot_style{\n' + st(0, { lineweight: 2 }) + st(1, {}) + st(6, { lineweight: 1, color: -16777216, mode_color: -16777216, screen: 50 }) + '}\ncustom_lineweight_table{\n 0=0.0\n 1=0.25\n 2=0.1800000000 (+x)\n}\n\0';
+  assert.deepStrictEqual(await DPDF.ctb(ctb(src)), { 1: { w: .18 }, 7: { w: .25, c: '#000000', s: 50 } });
+  await assert.rejects(DPDF.ctb(ctb(src, 'STB')), /STB/); await assert.rejects(DPDF.ctb(new Uint8Array(80)), /không phải/);
+  const g = new DPDF.Ctx(4960, 3508); g.font = '40px Arial'; g.fillText('Phòng ngủ ⌀20', 100, 100); g.lineWidth = 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(1000, 0); g.moveTo(9000, 0); g.lineTo(9500, 0); g.stroke();
+  const b = Buffer.from(await (await g.blob('Thử')).arrayBuffer()), t = b.toString('latin1'), at = +/startxref\n(\d+)/.exec(t)[1]; assert.strictEqual(t.slice(at, at + 4), 'xref');
+  t.slice(at).match(/^\d{10} 00000 n/gm).forEach((l, i) => assert(t.slice(+l.slice(0, 10)).startsWith(`${i + 1} 0 obj`)));
+  assert(!/Subtype\/Image/.test(t) && !g.miss.size); assert.strictEqual(g.o.join().match(/ l/g).length, 1); console.log('OK PDF, CTB');
+})().catch(e => { console.error(e); process.exit(1); });
 for (const f of process.argv.slice(2)) { const o = CAD.convert(CAD.read(new Uint8Array(fs.readFileSync(f)), f)); console.log(path.basename(f), o.ver, count(o.ents), 'layer', Object.keys(o.layers).length, 'block', Object.keys(o.blocks).length, 'bỏ qua', o.skip); }
