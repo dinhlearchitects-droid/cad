@@ -1,0 +1,41 @@
+# DLA Plan
+
+CAD 2D chạy trên trình duyệt của Đinh Lê Architects. Mục tiêu: bớt phí bản quyền CAD và vẽ mặt bằng nhanh hơn.
+Trả lời bằng tiếng Việt, đơn vị mm và m². Ngắn gọn, ưu tiên bảng và checklist.
+
+## Lệnh
+- `node build.mjs`: tạo `dist/DLA-Plan.html` (một file, chạy offline, xuất thẳng .dwg/.dxf) và `dist/web/` (bản nhiều file).
+- `node test/io.test.cjs [file.dwg ...]`: kiểm lõi, kèm thống kê file DWG thật nếu truyền vào.
+- `python test/ui_test.py`: kiểm giao diện (cần playwright).
+Sửa trong `src/`, không sửa `dist/`. Chạy build và test sau mỗi thay đổi.
+
+## Cấu trúc
+- `src/index.html`: giao diện, bắt điểm, lệnh, bảng thuộc tính, PDF, lưu trữ.
+- `src/cad.js`: biến toàn cục `CAD`. Hình học, hatch, tìm vùng kín (`trace`), `trim`/`extend`/`offset`, đọc (`read`, `convert`) và ghi (`write`) DWG/DXF.
+- `vendor/acad-ts.js`: @node-projects/acad-ts 3.10.0 (MIT), đóng gói IIFE bằng esbuild, biến `ACAD`. `vendor/polygon-clipping.js` 0.15.7 (MIT).
+
+## Mô hình dữ liệu (`D`)
+- Mặt bằng tham số: `walls` (tim tường, `t` dày), `ops` (cửa theo tường), `items`, `names` (tên phòng), `dims`.
+- Nét 2D: `ents` (`t`: l p c a t h i d n s; `L` layer, `c` màu, `k` kiểu nét), `blocks`, `layers`, `lts`. Mô tả đầy đủ ở đầu `cad.js`.
+- `ents` và `blocks` KHÔNG sửa tại chỗ, luôn gán mảng/đối tượng mới. Hoàn tác và cache dựa vào tham chiếu.
+- `flatDoc()` gộp mặt bằng và nét 2D trước khi xuất.
+- Khóa lưu trình duyệt: localStorage `dla-plan-v1`, IndexedDB `dla-plan` (bản vẽ lớn, thư viện block). Giữ tương thích, hàm `fix()` bổ sung trường mới.
+
+## Quy ước
+- Lệnh gõ tắt theo AutoCAD (L, REC, C, H, TR, O, M, CO, MI, RO, LE...), khai trong `TOOLS`.
+- Trang trên claude.ai không tải được .dwg/.dxf trực tiếp nên `give()` bọc zip; bản một file thì tải thẳng.
+- Không dùng LibreDWG trong sản phẩm (GPL-3.0). Chỉ dùng để kiểm chứng.
+
+## Giới hạn hiện tại
+- Chỉ đọc model space. Không giữ layout, xref, ảnh, khối 3D. Thuộc tính block thành chữ thường. MLeader, Leader, Spline, Ellipse đổi thành nét.
+- Vì vậy file xuất ra không thay thế nguyên vẹn file gốc.
+- PDF là ảnh 300 dpi, in đen trắng, chưa có CTB.
+- Đã kiểm bằng LibreDWG và ezdxf. CHƯA kiểm trên enjiCAD.
+
+## Việc tiếp theo
+1. Mở file xuất trên enjiCAD: chữ Việt, kích thước, hatch, layer, block.
+2. Nạp `N:\CAD\DLA-CAD\Library\DLA Lib.dxf`, đưa layer chuẩn và khung tên thật của công ty vào mặc định.
+3. Thử 10 bản vẽ DWG thật, ghi lại đối tượng bị bỏ qua.
+4. PDF vector, bề dày nét theo màu (CTB).
+5. Đọc layout (paper space).
+6. Chỉnh đỉnh bằng grip, fillet, chamfer, array.
