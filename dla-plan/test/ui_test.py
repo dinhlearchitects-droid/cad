@@ -24,4 +24,14 @@ with sync_playwright() as p:
     pg.click('#dp summary'); pg.select_option('[data-pen="7"]', '0.7'); assert .7 in widths(pdf()); pg.click('#undo'); assert widths(pdf()) == widths(b0)
     with pg.expect_download() as d: pg.click('#pdf')
     assert pathlib.Path(d.value.path()).read_bytes()[:5] == b'%PDF-'
+    # layout: thẻ, khóa vẽ, in đúng khổ, hoàn tác
+    ev('''(()=>{const D=__t.D,v={clip:[[10,10],[200,10],[200,280],[10,280]],k:.1,a:0,M:[.1,0,0,.1,60,60],L:'0',fr:['HATCH']};
+      D.lays=[{n:'KT-01',w:594,h:420,lt:1,ents:[{t:'t',L:'0',x:300,y:20,h:5,s:'Khung tên',a:0,ha:0,va:0}],vps:[v]},{n:'KT <02>',w:210,h:297,lt:1,ents:[],vps:[{...v,off:1}]}];__t.goS(0)})()''')
+    assert pg.inner_text('#pdf') == 'Xuất PDF A2' and pg.locator('#tabs button').count() == 3; n = len(ev('__t.D.ents'))
+    cmd('L'); assert pg.get_attribute('[data-t=pl]', 'aria-pressed') == 'false'; pg.mouse.click(box['x'] + 300, box['y'] + 300); assert len(ev('__t.D.ents')) == n
+    b1 = pdf(); assert re.findall(rb'MediaBox\[0 0 ([\d.]+) ([\d.]+)', b1) == [(b'1683.78', b'1190.551')]
+    with pg.expect_download() as d: pg.click('[data-a=pall]')
+    assert pathlib.Path(d.value.path()).read_bytes().count(b'/Type/Page/') == 2
+    pg.click('#tabs button >> nth=0'); assert pg.inner_text('#pdf') == 'Xuất PDF A3'
+    pg.click('#new'); pg.click('button[value=plan]'); assert pg.locator('#tabs button').count() == 0; pg.click('#undo'); assert pg.locator('#tabs button').count() == 3
     assert not errs, errs; print('OK giao diện')

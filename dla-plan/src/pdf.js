@@ -24,9 +24,10 @@ function ttf(b64,name){const s=atob(b64),b=Uint8Array.from(s,c=>c.charCodeAt(0))
 const ALT={'⌀':'Ø','∅':'Ø','\t':' ','\u00ad':'-','\u2011':'-','\u202f':' ','∆':'Δ'},SKIP=/[\u200b-\u200f\u2060\ufeff\r]/g;
 
 class Path{constructor(){this.s=[]}moveTo(x,y){this.s.push([x,y])}lineTo(x,y){this.s.length?this.s.at(-1).push(x,y):this.moveTo(x,y)}closePath(){const q=this.s.at(-1);if(q){q.z=1;this.e=[q[0],q[1]];this.s.push([q[0],q[1]])}}}
+const fonts=()=>[ttf(FONTS.Arimo,'Arimo-Regular'),ttf(FONTS.BeVietnamPro,'BeVietnamPro-Regular'),ttf(FONTS.BeVietnamProSemiBold,'BeVietnamPro-SemiBold')];
+/* F: bộ font dùng chung khi ghi nhiều trang */
 class Ctx{
- constructor(w,h){this.canvas={width:w,height:h};this.H=h*K;this.o=[];this.m=[1,0,0,1,0,0];this.st=[];this.g={};this.nq=0;this.clipBox=[0,0,w*K,h*K];this.miss=new Set();this.p=new Path();Object.assign(this,{fillStyle:'#000',strokeStyle:'#000',lineWidth:1,lineCap:'butt',lineJoin:'miter',globalAlpha:1,dash:[],font:'10px Arial',textAlign:'left',textBaseline:'alphabetic'});
-  this.F=[ttf(FONTS.Arimo,'Arimo-Regular'),ttf(FONTS.BeVietnamPro,'BeVietnamPro-Regular'),ttf(FONTS.BeVietnamProSemiBold,'BeVietnamPro-SemiBold')]}
+ constructor(w,h,F=fonts()){this.F=F;this.canvas={width:w,height:h};this.H=h*K;this.o=[];this.m=[1,0,0,1,0,0];this.st=[];this.g={};this.nq=0;this.clipBox=[0,0,w*K,h*K];this.miss=new Set();this.p=new Path();Object.assign(this,{fillStyle:'#000',strokeStyle:'#000',lineWidth:1,lineCap:'butt',lineJoin:'miter',globalAlpha:1,dash:[],font:'10px Arial',textAlign:'left',textBaseline:'alphabetic'})}
  static KEEP=['m','fillStyle','strokeStyle','lineWidth','lineCap','lineJoin','dash','font','textAlign','textBaseline','globalAlpha','clipBox','nq'];
  save(){this.st.push(Ctx.KEEP.map(k=>this[k]))}
  restore(){const s=this.st.pop();if(!s)return;const n=this.nq;Ctx.KEEP.forEach((k,i)=>this[k]=s[i]);for(let i=n;i>this.nq;i--)this.o.push('Q');if(n!=this.nq)this.g={}}
@@ -57,15 +58,17 @@ class Ctx{
   if(halo){this.pen(this.lineWidth*z);this.set('d','[] 0 d')}else this.set('rg',this.col(this.fillStyle,'rg'));
   this.o.push((halo?'/Span<</ActualText()>>BDC BT 1 Tr':'BT 0 Tr')+R.map(r=>{const p=at(x+r.x*px,y);return` /F${r.i} ${n3(px*z)} Tf ${[a/z,b/z,c/z,d/z].map(v=>+v.toFixed(5)).join(' ')} ${n3(p[0])} ${n3(p[1])} Tm <${r.h}> Tj`}).join('')+(halo?' ET EMC':' ET'))}
  fillText(s,x,y){this.text(s,x,y)}strokeText(s,x,y){this.text(s,x,y,1)}
- async blob(title=''){while(this.st.length)this.restore();const E=s=>Uint8Array.from(s,c=>c.charCodeAt(0)),parts=[],off=[];let n=0;const w=s=>{const b=typeof s=='string'?E(s):s;parts.push(b);n+=b.length},ob=(i,s)=>{off[i]=n;w(`${i} 0 obj\n${s}\nendobj\n`)},stm=async(i,b,x='')=>{const z=await zip(b);off[i]=n;w(`${i} 0 obj\n<<${x}/Filter/FlateDecode/Length ${z.length}>>stream\n`);w(z);w('\nendstream\nendobj\n')};
-  const u16=s=>[...Array(s.length)].map((_,i)=>s.charCodeAt(i).toString(16).padStart(4,'0')).join(''),pd=v=>String(v).padStart(2,'0'),t=new Date(),W=n3(this.canvas.width*K);
-  w('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');ob(1,'<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</PrintScaling/None>>>>');ob(2,'<</Type/Pages/Kids[3 0 R]/Count 1>>');const U=this.F.map((f,i)=>[f,i]).filter(q=>q[0].used.size);
-  ob(3,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${n3(this.H)}]/Contents 4 0 R/Resources<</Font<<${U.map(([,i],k)=>`/F${i} ${6+k*5} 0 R`).join('')}>>>>>>`);await stm(4,E(this.o.join('\n')));ob(5,`<</Title<feff${u16(title)}>/Creator(DLA Plan)/Producer(DLA Plan)/CreationDate(D:${t.getFullYear()}${pd(t.getMonth()+1)}${pd(t.getDate())}${pd(t.getHours())}${pd(t.getMinutes())}${pd(t.getSeconds())})>>`);
-  let k=6;for(const[f,i]of U){const nm='DLAPL'+'ABC'[i]+'+'+f.name,G=[...f.used].sort((a,b)=>a[0]-b[0]),h=g=>g.toString(16).padStart(4,'0'),bf=[];for(let j=0;j<G.length;j+=100){const c=G.slice(j,j+100);bf.push(`${c.length} beginbfchar\n${c.map(([g,ch])=>`<${h(g)}> <${u16(ch)}>`).join('\n')}\nendbfchar`)}
+}
+/* gộp các trang Ctx (cùng bộ font) thành một file PDF */
+async function blob(pg,title=''){for(const g of pg)while(g.st.length)g.restore();const E=s=>Uint8Array.from(s,c=>c.charCodeAt(0)),parts=[],off=[];let n=0;const w=s=>{const b=typeof s=='string'?E(s):s;parts.push(b);n+=b.length},ob=(i,s)=>{off[i]=n;w(`${i} 0 obj\n${s}\nendobj\n`)},stm=async(i,b,x='')=>{const z=await zip(b);off[i]=n;w(`${i} 0 obj\n<<${x}/Filter/FlateDecode/Length ${z.length}>>stream\n`);w(z);w('\nendstream\nendobj\n')};
+  const u16=s=>[...Array(s.length)].map((_,i)=>s.charCodeAt(i).toString(16).padStart(4,'0')).join(''),pd=v=>String(v).padStart(2,'0'),t=new Date(),N=pg.length,F0=4+N*2;
+  w('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');ob(1,'<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</PrintScaling/None>>>>');ob(2,'<</Type/Pages/Kids['+pg.map((_,i)=>`${4+i*2} 0 R`).join(' ')+`]/Count ${N}>>`);const U=pg[0].F.map((f,i)=>[f,i]).filter(q=>q[0].used.size);
+  const fo=U.map(([,i],k)=>`/F${i} ${F0+k*5} 0 R`).join('');for(let i=0;i<N;i++){const g=pg[i];ob(4+i*2,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${n3(g.canvas.width*K)} ${n3(g.H)}]/Contents ${5+i*2} 0 R/Resources<</Font<<${fo}>>>>>>`);await stm(5+i*2,E(g.o.join('\n')))}ob(3,`<</Title<feff${u16(title)}>/Creator(DLA Plan)/Producer(DLA Plan)/CreationDate(D:${t.getFullYear()}${pd(t.getMonth()+1)}${pd(t.getDate())}${pd(t.getHours())}${pd(t.getMinutes())}${pd(t.getSeconds())})>>`);
+  let k=F0;for(const[f,i]of U){const nm='DLAPL'+'ABC'[i]+'+'+f.name,G=[...f.used].sort((a,b)=>a[0]-b[0]),h=g=>g.toString(16).padStart(4,'0'),bf=[];for(let j=0;j<G.length;j+=100){const c=G.slice(j,j+100);bf.push(`${c.length} beginbfchar\n${c.map(([g,ch])=>`<${h(g)}> <${u16(ch)}>`).join('\n')}\nendbfchar`)}
    ob(k,`<</Type/Font/Subtype/Type0/BaseFont/${nm}/Encoding/Identity-H/DescendantFonts[${k+1} 0 R]/ToUnicode ${k+4} 0 R>>`);ob(k+1,`<</Type/Font/Subtype/CIDFontType2/BaseFont/${nm}/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor ${k+2} 0 R/CIDToGIDMap/Identity/DW 500/W[${G.map(([g])=>`${g}[${n3(f.wid(g)*1000)}]`).join('')}]>>`);
    ob(k+2,`<</Type/FontDescriptor/FontName/${nm}/Flags 4/FontBBox[${f.box.join(' ')}]/ItalicAngle 0/Ascent ${f.asc}/Descent ${f.desc}/CapHeight 716/StemV 80/FontFile2 ${k+3} 0 R>>`);const ft=f.cut(f.used.keys());await stm(k+3,ft,`/Length1 ${ft.length}`);
    await stm(k+4,E(`/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n${bf.join('\n')}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`));k+=5}
-  const x=n;w(`xref\n0 ${k}\n0000000000 65535 f \n${off.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')}trailer<</Size ${k}/Root 1 0 R/Info 5 0 R>>\nstartxref\n${x}\n%%EOF`);return new Blob(parts,{type:'application/pdf'})}}
+  const x=n;w(`xref\n0 ${k}\n0000000000 65535 f \n${off.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')}trailer<</Size ${k}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${x}\n%%EOF`);return new Blob(parts,{type:'application/pdf'})}
 
 /* ---- Đọc file .ctb: phần đầu 60 byte, sau đó là chữ nén zlib ----
    Trả về {màu ACI: {w bề dày mm, c màu in #hex, s độ đậm %, g thang xám}}, bỏ mục "theo đối tượng" */
@@ -76,4 +79,4 @@ async function ctb(b){const hd=String.fromCharCode(...b.slice(0,48));if(!/^PIAFI
  const S=root.plot_style,W=root.custom_lineweight_table||{},k=/true/i.test(root.apply_factor)?+root.scale_factor||1:1,o={};if(!S)throw Error('File CTB không có bảng nét');
  for(const i in S){const q=S[i],p={},w=+q.lineweight?+W[q.lineweight]*k:0,cl=+q.color;if(w>0)p.w=+w.toFixed(3);if(cl!=-1&&cl!=-1006632961)p.c='#'+((+(q.mode_color??cl)>>>0)&0xffffff).toString(16).padStart(6,'0');if(+q.screen<100&&+q.screen>=0)p.s=+q.screen;if(+q.color_policy&2)p.g=1;if(Object.keys(p).length)o[+i+1]=p}
  return o}
-return{Ctx,Path,ctb,ttf}})();
+return{Ctx,Path,fonts,blob,ctb,ttf}})();

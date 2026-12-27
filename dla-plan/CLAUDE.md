@@ -20,6 +20,8 @@ Sửa trong `src/`, không sửa `dist/`. Chạy build và test sau mỗi thay �
 - Mặt bằng tham số: `walls` (tim tường, `t` dày), `ops` (cửa theo tường), `items`, `names` (tên phòng), `dims`.
 - Nét 2D: `ents` (`t`: l p c a t h i d n s; `L` layer, `c` màu, `k` kiểu nét), `blocks`, `layers`, `lts`. Mô tả đầy đủ ở đầu `cad.js`.
 - `ents` và `blocks` KHÔNG sửa tại chỗ, luôn gán mảng/đối tượng mới. Hoàn tác và cache dựa vào tham chiếu.
+- `lays`: layout đọc từ file, đã đổi ra mm trên giấy, gốc ở góc dưới trái tờ (mô tả ở đầu `cad.js`). Cũng KHÔNG sửa tại chỗ. Chỉ xem và in: `SP` là không gian đang xem (-1 là model), `lay()` trả layout hiện tại, `goS()` chuyển thẻ. Hàm nào sửa bản vẽ phải chặn khi `lay()` khác null.
+- `layers[].np`: layer không in (cả Defpoints), `hideF(fr, 1)` bỏ khi in.
 - `flatDoc()` gộp mặt bằng và nét 2D trước khi xuất.
 - Khóa lưu trình duyệt: localStorage `dla-plan-v1`, IndexedDB `dla-plan` (bản vẽ lớn, thư viện block). Giữ tương thích, hàm `fix()` bổ sung trường mới.
 
@@ -33,10 +35,12 @@ Sửa trong `src/`, không sửa `dist/`. Chạy build và test sau mỗi thay �
 - Không dùng LibreDWG trong sản phẩm (GPL-3.0). Chỉ dùng để kiểm chứng.
 
 ## Giới hạn hiện tại
-- Chỉ đọc model space. Không giữ layout, xref, ảnh, khối 3D. Thuộc tính block thành chữ thường. MLeader, Leader, Spline, Ellipse đổi thành nét.
+- Layout chỉ xem và in, chưa sửa, chưa ghi ra DWG/DXF. Khung nhìn 3D để trống. Chưa đọc màu, nét gán riêng cho layer trong từng khung nhìn. File R12 không có layout. Không giữ xref, ảnh, khối 3D. Thuộc tính block thành chữ thường. MLeader, Leader, Spline, Ellipse đổi thành nét.
 - Vì vậy file xuất ra không thay thế nguyên vẹn file gốc.
-- PDF chỉ A3 ngang, một trang. Ký tự ngoài font nhúng in thành dấu hỏi và có báo.
+- PDF từ model chỉ A3 ngang, một trang; từ layout thì đúng khổ giấy trong file, gộp được nhiều trang. Ký tự ngoài font nhúng in thành dấu hỏi và có báo.
 - Không đọc bề dày nét gán riêng từng đối tượng, không vẽ bề rộng polyline (`w`). CTB: bỏ qua kiểu nét, đầu nét, STB. CHƯA thử với file .ctb thật của công ty.
+- Layout đã kiểm bằng DWG/DXF mẫu của ACadSharp (AutoCAD ghi) và ezdxf, CHƯA thử hồ sơ thật. Độ lệch in (plot offset) khi giấy xoay chưa kiểm được.
+- acad-ts ghi DXF sai góc xoay khung nhìn (mã 50, 51), cần sửa nếu làm phần xuất layout.
 - Đã kiểm bằng LibreDWG và ezdxf. CHƯA kiểm trên enjiCAD.
 
 ## Việc tiếp theo
@@ -44,5 +48,5 @@ Sửa trong `src/`, không sửa `dist/`. Chạy build và test sau mỗi thay �
 2. Nạp `N:\CAD\DLA-CAD\Library\DLA Lib.dxf`, đưa layer chuẩn và khung tên thật của công ty vào mặc định.
 3. Thử 10 bản vẽ DWG thật, ghi lại đối tượng bị bỏ qua.
 4. Nạp file .ctb thật của công ty, in thử so với enjiCAD.
-5. Đọc layout (paper space).
+5. Thử layout trên hồ sơ DWG thật. Sau đó: ghi layout ra DWG/DXF, sửa trên layout.
 6. Chỉnh đỉnh bằng grip, fillet, chamfer, array.

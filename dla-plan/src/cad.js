@@ -1,7 +1,9 @@
 /* Lõi hình học 2D của DLA Plan: đối tượng, hatch, vùng kín, nhập/xuất DWG-DXF.
    Đối tượng (mm): l nét p[x1,y1,x2,y2] | p đa tuyến v[[x,y,bulge]] z khép kín | c tròn | a cung a..b độ
    t chữ | h hatch | i chèn block | d kích thước | n ghi chú có mũi tên
-   Trường chung: id, L layer, c màu (ACI hoặc #hex, 0 = ByBlock), k kiểu nét */
+   Trường chung: id, L layer, c màu (ACI hoặc #hex, 0 = ByBlock), k kiểu nét
+   Layout (mm trên giấy, gốc ở góc dưới trái tờ): n tên, w h khổ giấy, ents nét trên giấy, lt hệ số kiểu nét, css bảng nét ghi trong file,
+   vps khung nhìn: M model->giấy, k tỷ lệ, a góc xoay, clip đường cắt, fr layer đóng băng riêng, lt, L layer, off tắt, d3 không phải nhìn từ trên */
 var CAD=(()=>{
 const PI=Math.PI,G=180/PI,H=Math.hypot;
 const ap=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
@@ -145,12 +147,14 @@ const code=s=>String(s??'').replace(/\\U\+([0-9A-F]{4})/gi,(_,h)=>String.fromCha
 const mt=s=>String(s??'').replace(/\\\\/g,'\u0001').replace(/\\P/g,'\n').replace(/\\~/g,' ').replace(/\\S([^;]*?)[#^\/]([^;]*);/g,'$1/$2').replace(/\\[ACcFfHhQTWp][^;\\{}]*;/g,'').replace(/\\[LlOoKkN]/g,'').replace(/\\([{}])/g,(_,c)=>c=='{'?'\u0002':'\u0003').replace(/[{}]/g,'').replace(/\u0001/g,'\\').replace(/\u0002/g,'{').replace(/\u0003/g,'}');
 
 /* ---- Nhập DWG/DXF (thư viện acad-ts, MIT) ---- */
-function read(bytes,name){const A=ACAD;let doc;if(/\.dwg$/i.test(name))doc=A.DwgReader.readFromStream(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),()=>{});else doc=A.DxfReader.readFromStream(bytes,()=>{});return doc}
+function read(bytes,name){const A=ACAD;let doc;if(/\.dwg$/i.test(name))doc=A.DwgReader.readFromStream(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),()=>{});else{doc=A.DxfReader.readFromStream(bytes,()=>{});doc.vpx=dxfVp(bytes)}return doc}
+/* acad-ts bỏ qua hai mã của VIEWPORT khi đọc DXF: 340 đường cắt không chữ nhật, 68 = 0 là tắt */
+function dxfVp(bytes){const s=new TextDecoder('latin1').decode(bytes),o=new Map(),re=/\n[ \t]*0\r?\nVIEWPORT[ \t]*\r?\n/g;if(s.startsWith('AutoCAD Binary'))return o;while(re.exec(s)){const v={};let h=0,i=re.lastIndex;for(;;){let e=s.indexOf('\n',i);if(e<0)break;const c=+s.slice(i,e);i=e+1;if(c==0)break;e=s.indexOf('\n',i);if(e<0)break;const x=s.slice(i,e).trim();i=e+1;if(c==5)h=parseInt(x,16);if(c==340)v.clip=parseInt(x,16);if(c==68)v.off=x=='0'}if(h)o.set(h,v)}return o}
 const UN={1:25.4,2:304.8,5:10,6:1000,7:1e6,14:100};
 const unitOf=doc=>UN[doc.header?.insUnits]||1;
 function convert(doc,U=1){const A=ACAD,skip={},O={layers:{},lts:{},blocks:{},ents:[],skip,ver:doc.header?.versionString||''},ls=doc.header?.lineTypeScale||1;
  const col=c=>!c||c.isByLayer||c.index===256?undefined:c.isTrueColor?'#'+[c.r,c.g,c.b].map(v=>(v||0).toString(16).padStart(2,'0')).join(''):c.isByBlock?0:Math.abs(c.index);
- for(const l of doc.layers)O.layers[l.name]={c:col(l.color)||7,...(l.isOn===false||(l.layerFlags&1)?{off:1}:{}),...(l.lineWeight>0?{lw:l.lineWeight}:{}),...(l.lineType&&!/^(continuous|bylayer|byblock)$/i.test(l.lineType.name)?{k:l.lineType.name}:{})};
+ for(const l of doc.layers)O.layers[l.name]={c:col(l.color)||7,...(l.isOn===false||(l.layerFlags&1)?{off:1}:{}),...(l.plotFlag===false||/^defpoints$/i.test(l.name)?{np:1}:{}),...(l.lineWeight>0?{lw:l.lineWeight}:{}),...(l.lineType&&!/^(continuous|bylayer|byblock)$/i.test(l.lineType.name)?{k:l.lineType.name}:{})};
  for(const t of doc.lineTypes||[]){const s=[...t.segments].map(q=>q.length*ls*U);if(s.length)O.lts[t.name]=s}
  const X=p=>[p.x*U,p.y*U],flip=n=>n&&n.z<-.5,font=e=>e.style?.trueType&&typeof e.style.trueType=='string'?e.style.trueType:e.style?.filename||'';
  const T=(e,s,x,y,h,a,ha,va,wf)=>({t:'t',x,y,h:h||1,s:viet(code(s),font(e)),a:norm(a*G),ha,va,...(wf&&Math.abs(wf-1)>.01?{w:wf}:{})});
@@ -174,14 +178,32 @@ function convert(doc,U=1){const A=ACAD,skip={},O={layers:{},lts:{},blocks:{},ent
   case'MLINE':{const st=e.style?.elements||[],n=Math.max(1,...e.vertices.map(v=>v.segments.length)),o=[];for(let i=0;i<n;i++){const v=e.vertices.map(q=>{const d=q.segments[i]?.parameters?.[0]||0;return X({x:q.position.x+q.miter.x*d,y:q.position.y+q.miter.y*d})});if(v.length>1)o.push(poly(v,!!(e.flags&2)))}return o}
   case'HATCH':{const loops=[];for(const p of e.paths){let r=[];const ed=p.edges;if(ed.length==1&&ed[0].vertices){const v=ed[0].vertices.map(q=>q.z?[q.x*U,q.y*U,q.z]:X(q));r=walk(v,1).map(q=>[q[0],q[1]])}else try{r=p.getPoints(24).map(X)}catch{}r=r.map(m);if(r.length>1&&H(r[0][0]-r.at(-1)[0],r[0][1]-r.at(-1)[1])<1e-6)r.pop();if(r.length>2)loops.push(r)}if(!loops.length)return[];const g=e.gradientColor?.enabled,o={t:'h',loops,pat:e.pattern?.name||'SOLID'};if(!e.isSolid&&!g&&e.pattern?.lines?.length)o.lines=e.pattern.lines.map(l=>({a:l.angle*G,x:l.basePoint.x*U,y:l.basePoint.y*U,dx:l.offset.x*U,dy:l.offset.y*U,d:l.dashLengths.map(v=>v*U)}));return[o]}
   case'INSERT':case'ACAD_TABLE':{const n=e.block?.name;if(!n)return[];const p=m(X(e.insertPoint)),o=[];const nc=Math.max(1,Math.min(200,e.columnCount||1)),nr=Math.max(1,Math.min(200,e.rowCount||1)),r=neg?-e.rotation*G:e.rotation*G,M=rot(r);for(let i=0;i<nc;i++)for(let j=0;j<nr;j++){const d=ap(M,i*(e.columnSpacing||0)*U,j*(e.rowSpacing||0)*U);o.push({t:'i',n,x:p[0]+d[0],y:p[1]+d[1],sx:neg?-e.xScale:e.xScale,sy:e.yScale,a:norm(r)})}if(e.attributes){const at=[...e.attributes].filter(q=>!((q.flags||0)&1)).flatMap(q=>one(q).map(t=>({...t,...sty(q)})));if(at.length)o[0].at=at}return o}
+  case'VIEWPORT':return[];
   default:if(/^DIMENSION|_DIMENSION/.test(N)&&e.block){const n=e.block.name;if(/Linear|Aligned/.test(C)){const p1=X(e.firstPoint),p2=X(e.secondPoint);return[{t:'d',n,p1,p2,dl:X(e.definitionPoint),tx:X(e.textMiddlePoint),a:norm(/Linear/.test(C)?e.rotation*G:Math.atan2(p2[1]-p1[1],p2[0]-p1[0])*G)%180,...(e.text&&e.text!='<>'?{s:mt(e.text)}:{}),h:2.5*(doc.header?.dimensionScaleFactor||1)*U}]}return[{t:'i',n,x:0,y:0,sx:1,sy:1,a:0}]}}
   skip[N||C]=(skip[N||C]||0)+1;return[]}
  const sty=e=>{const o={L:e.layer?.name||'0'},c=col(e.color),k=e.lineType?.name;if(c!==undefined)o.c=c;if(k&&!/^(bylayer|byblock)$/i.test(k))o.k=k;return o};
  const list=(es,b)=>{const o=[];for(const e of es){if(e.isInvisible)continue;try{for(const q of one(e))o.push({...q,...sty(e)})}catch(x){const N=e.objectName||'?';skip[N]=(skip[N]||0)+1}}return b&&(b.x||b.y)?o.map(q=>tf(q,mv(-b.x*U,-b.y*U))):o};
  for(const b of doc.blockRecords)if(!/^\*(model|paper)_space/i.test(b.name))O.blocks[b.name]=list(b.entities,b.blockEntity?.basePoint);
  let src=doc.modelSpace.entities;try{src=doc.modelSpace.getSortedEntities()}catch{}O.ents=list(src);
+ O.lays=layouts();
  /* bỏ block ẩn danh không dùng */
- const use=new Set(),go=a=>a.forEach(e=>{if(e.n&&!use.has(e.n)){use.add(e.n);go(O.blocks[e.n]||[])}});go(O.ents);for(const n in O.blocks)if(n[0]!='*'){use.add(n);go(O.blocks[n])}for(const n in O.blocks)if(!use.has(n))delete O.blocks[n];
+ const use=new Set(),go=a=>a.forEach(e=>{if(e.n&&!use.has(e.n)){use.add(e.n);go(O.blocks[e.n]||[])}});go(O.ents);O.lays.forEach(l=>go(l.ents));for(const n in O.blocks)if(n[0]!='*'){use.add(n);go(O.blocks[n])}for(const n in O.blocks)if(!use.has(n))delete O.blocks[n];
+
+ function layouts(){const o=[];for(const l of[...(doc.layouts||[])].sort((a,b)=>a.tabOrder-b.tabOrder)){const b=l.associatedBlock;if(!b||l.name=='Model'||!/^\*paper_space/i.test(b.name))continue;
+  const es=[...b.entities],ents=list(es),bb=[1e18,1e18,-1e18,-1e18],V=[];
+  for(const v of es)if(v.objectName=='VIEWPORT'&&!v.representsPaper&&v.width>0&&v.height>0){const x=doc.vpx?.get(v.handle)||{},e=v.boundary||x.clip&&es.find(q=>q.handle==x.clip),c=X(v.center),w=v.width*U/2,h=v.height*U/2,rc=[[c[0]-w,c[1]-h],[c[0]+w,c[1]-h],[c[0]+w,c[1]+h],[c[0]-w,c[1]+h]];
+   let cp=null;if(e)try{const q=toP(one(e)[0]);cp=walk(q.v,1).map(p=>[p[0],p[1]]);if(cp.length<3)cp=null}catch{}
+   if(!cp)ents.push({t:'p',z:1,v:rc,...sty(v)});const d=v.viewDirection,k=v.height/v.viewHeight,a=v.twistAngle*G,t=X(v.viewTarget),q=X(v.viewCenter);
+   V.push({clip:cp||rc,k,a,M:mul(mul(mv(...c),[k,0,0,k,0,0]),mul(mv(-q[0],-q[1]),mul(rot(a),mv(-t[0],-t[1])))),L:v.layer?.name||'0',fr:[...new Set(v.frozenLayers.map(f=>f?.name).filter(Boolean))],...((v.status&0x20000)||x.off?{off:1}:{}),...(!(k>0&&k<1e9)||Math.abs(d.x)+Math.abs(d.y)>1e-4*Math.abs(d.z)||d.z<=0?{d3:1}:{})})}
+  if(!ents.length&&!V.length)continue;ents.forEach(e=>{const q=shape(e,O.blocks).bb;for(const i of[0,1]){bb[i]=Math.min(bb[i],q[i]);bb[i+2]=Math.max(bb[i+2],q[i+2])}});
+  /* thiết lập in: khổ giấy ghi theo chiều đứng của máy in, xoay 90 thì đổi cạnh và đổi lề; đơn vị layout có thể là inch */
+  const r=l.paperRotation|0,m=l.unprintableMargin||{},mg=[[m.left,m.bottom,m.right,m.top],[m.top,m.left,m.bottom,m.right],[m.right,m.top,m.left,m.bottom],[m.bottom,m.right,m.top,m.left]][r].map(v=>v||0),ty=l.plotType,W=[l.windowLowerLeftX,l.windowUpperLeftX].sort((a,b)=>a-b),Y=[l.windowLowerLeftY,l.windowUpperLeftY].sort((a,b)=>a-b);
+  let w=r&1?l.paperHeight:l.paperWidth,h=r&1?l.paperWidth:l.paperHeight,s=l.numeratorScale/l.denominatorScale*(l.paperUnits==0?25.4:1)/U;if(!(s>0&&s<1e9))s=1/U;
+  const A=ty==4&&W[1]>W[0]&&Y[1]>Y[0]?[W[0]*U,Y[0]*U,W[1]*U,Y[1]*U]:ty==1?bb:null;let x,y;
+  if(!(w>1&&h>1)){w=(bb[2]-bb[0])*s+20;h=(bb[3]-bb[1])*s+20;x=10-bb[0]*s;y=10-bb[1]*s}
+  else{const pw=w-mg[0]-mg[2],ph=h-mg[1]-mg[3],aw=A&&A[2]-A[0],ah=A&&A[3]-A[1];if(A&&(l.flags&16)&&l.scaledFit==0)s=Math.min(pw/aw,ph/ah);x=mg[0]+(l.plotOriginX||0)-(A?A[0]*s:0);y=mg[1]+(l.plotOriginY||0)-(A?A[1]*s:0);if(A&&(l.flags&4)){x=mg[0]+(pw-aw*s)/2-A[0]*s;y=mg[1]+(ph-ah*s)/2-A[1]*s}}
+  const T=[s,0,0,s,x,y];o.push({n:l.name,w,h,lt:s,...(l.styleSheet?{css:l.styleSheet}:{}),ents:ents.map(e=>tf(e,T)),vps:V.map(v=>({...v,k:v.k*s,M:mul(T,v.M),clip:v.clip.map(p=>ap(T,...p)),...(l.layoutFlags&1?{lt:s}:{})}))})}
+ return o}
  return O}
 
 /* ---- Xuất DWG 2018 / DXF 2018 ---- */
@@ -190,7 +212,7 @@ function write(m,fmt){const A=ACAD,doc=new A.CadDocument();doc.header.version=A.
  const lts=new Map(),lay=new Map(),blk=new Map();
  const LT=n=>{if(lts.has(n))return lts.get(n);if(!m.lts[n])return null;const t=new A.LineType(n);t.description='';for(const l of m.lts[n]){const s=new A.LineTypeSegment();s.length=l;t.addSegment(s)}doc.lineTypes.add(t);lts.set(n,t);return t};
  const safe=n=>String(n).replace(/[<>\/\\":;?*|=,`]/g,'_').trim()||'0';
- const LY=n=>{n=safe(n);if(lay.has(n))return lay.get(n);let l=[...doc.layers].find(q=>q.name.toLowerCase()==n.toLowerCase());const d=m.layers[n]||{};if(!l){l=new A.Layer(n);l.color=col(d.c||7);doc.layers.add(l)}else if(d.c)l.color=col(d.c);if(d.off)l.isOn=false;if(d.lw)l.lineWeight=d.lw;const t=d.k&&LT(d.k);if(t)l.lineType=t;lay.set(n,l);return l};
+ const LY=n=>{n=safe(n);if(lay.has(n))return lay.get(n);let l=[...doc.layers].find(q=>q.name.toLowerCase()==n.toLowerCase());const d=m.layers[n]||{};if(!l){l=new A.Layer(n);l.color=col(d.c||7);doc.layers.add(l)}else if(d.c)l.color=col(d.c);if(d.off)l.isOn=false;if(d.np)l.plotFlag=false;if(d.lw)l.lineWeight=d.lw;const t=d.k&&LT(d.k);if(t)l.lineType=t;lay.set(n,l);return l};
  const ts=new A.TextStyle('DLA');ts.filename='arial.ttf';doc.textStyles.add(ts);
  const ds=new A.DimensionStyle('DLA');const S={scaleFactor:m.scale,textHeight:2.5,arrowSize:2.5,extensionLineOffset:2.5,extensionLineExtension:1.25,tickSize:1.25,dimensionLineGap:.8,textVerticalAlignment:1,textInsideHorizontal:false,textOutsideHorizontal:false,decimalPlaces:0,linearScaleFactor:1};for(const k in S)if(k in ds)ds[k]=S[k];if('style'in ds)ds.style=ts;doc.dimensionStyles.add(ds);
  const BK=n=>{if(blk.has(n))return blk.get(n);if(!m.blocks[n])return null;const b=new A.BlockRecord(n[0]=='*'?'DLA_'+safe(n.slice(1)):safe(n));blk.set(n,b);fill(b,m.blocks[n]);let k=b.name,i=1;while([...doc.blockRecords].some(q=>q.name.toLowerCase()==b.name.toLowerCase()))b.name=k+'_'+i++;doc.blockRecords.add(b);return b};
